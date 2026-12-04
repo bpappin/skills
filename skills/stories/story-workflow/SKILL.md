@@ -5,7 +5,7 @@ license: MIT
 compatibility: Requires a connection to the project's issue tracker (see the tracker binding for specifics; YouTrack needs MCP, Cloud or Server 2025.3+)
 metadata:
   author: bpappin
-  version: "1.32"
+  version: "1.33"
 ---
 
 # Story Workflow
@@ -143,16 +143,11 @@ Check the story against it. Where a trigger matches, say in your plan how the ho
    This is a prompt, not a gate: `story.completeCheck` does not know about
    feature plans, so nothing refuses the story if you skip it. That makes
    it worth asking out loud rather than silently deciding.
-4. When ready: confirm with the user, then move the story using the
-   binding's state tool. Where the board has a testing/review column
-   (e.g. "Testing", "Review"), Stage goes THERE, not to done — completion
-   by the implementer means ready-for-verification; a human (or the QA
-   pass) moves it to done. Only boards without a review column go
-   straight to the done column. Where the project separates flow from
-   resolution (a Stage field AND a State field), also set State to how it
-   concluded (usually Fixed) — the story can sit in Testing with State
-   Fixed; that is the two fields doing their jobs. Mention any open
-   discovered-work issues.
+4. When ready, move the story using the binding's state tool. Which move it is decides whether you ask first:
+   - **The board has a testing or review column** (e.g. "Testing", "Review"): Stage goes THERE, not to done, and you make the move yourself and say that you did - do not ask. Completion by the implementer means ready-for-verification; a human (or the QA pass) moves it to done. The move is reversible and blocks nobody, and that column is where the person's look at the work happens, so a question before it costs them a turn and leaves the board out of date while it waits.
+   - **The board has no such column**, so the story would go straight to the done column: confirm with the user, then move it. Nothing stands between that move and the story being closed, so this one is the gate.
+
+   Where the project separates flow from resolution (a Stage field AND a State field), also set State to how it concluded (usually Fixed), under the same rule as the Stage move it goes with — the story can sit in Testing with State Fixed; that is the two fields doing their jobs. Read the project's dimensions before setting either: a project with only one of the two fields has no second one to set, and the tracker refuses a field the project does not have. Mention any open discovered-work issues.
 
 ## Coaching the human
 

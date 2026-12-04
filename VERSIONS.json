@@ -1,13 +1,13 @@
 {
-  "generated": "2026-11-17",
+  "generated": "2026-12-04",
   "skills": {
     "write-a-skill": "2.0",
     "grill-with-docs": "2.1",
-    "project-docs": "1.44",
+    "project-docs": "1.45",
     "regulatory-compliance": "1.3",
     "to-adr": "1.5",
     "to-prd": "1.6",
-    "to-rad": "1.5",
+    "to-rad": "1.6",
     "improve-codebase-architecture": "1.3",
     "prototype": "1.1",
     "tdd": "1.1",
@@ -21,7 +21,7 @@
     "setup-github-copilot": "1.0",
     "setup-gitlab-duo": "1.0",
     "story-reconcile": "0.32",
-    "story-workflow": "1.32",
+    "story-workflow": "1.33",
     "to-issues": "1.21",
     "triage": "1.31"
   }

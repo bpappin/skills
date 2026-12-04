@@ -6,11 +6,16 @@
 # recorded base. Structure (hierarchy, titles) flows DOWN only - rearrange
 # in YouTrack and the tree follows. The one exception: a NEW local file's
 # location chooses its parent article at birth.
+# A section that moves takes its whole directory with it, including what
+# the sync does not track: a document not yet synced, an image beside it.
 #
 # Leaf files are ID-prefixed like the stories snapshot
 # (PROJ-A-12_title-slug.md) and are renamed to match once their article
 # exists. Section directories are NOT - they are named for the section, with
 # the id living in the README.md inside.
+#
+# A link between two articles is a relative path on disk and articles/<ID> in
+# YouTrack. The sync translates both ways, so write the relative path.
 #
 # Usage: yt-sync.sh [KB_DIR] [options]
 #   KB_DIR          sync domain (default ./docs/knowledge)
@@ -135,13 +140,16 @@ def canon(s):
 # therefore shows up a SECOND time under it. So the H1 lives on disk (where
 # a file needs a title and title_of reads it) and is stripped at the API
 # boundary. The recorded base is kept in LOCAL form, so merges compare like
-# with like and only these two functions know the difference.
+# with like and only these two functions know the difference. The same two
+# functions translate links between articles: see "links" below.
 H1_RE = re.compile(r'\A\s*#\s+(.+?)\s*(?:\n+|\Z)')
 
-def to_local(summary, content):
-    """Body as it lives on disk: opens with its title as an H1. YouTrack
-    owns the title, so a rename there rewrites the local heading."""
-    body = canon(content)
+def to_local(summary, content, path, was=None):
+    """Body as it lives on disk at `path`: opens with its title as an H1, and
+    links articles by relative path. YouTrack owns the title, so a rename
+    there rewrites the local heading. `was` is where the file was before this
+    run moved it: a path link still stored in YouTrack is relative to that."""
+    body = link_in(rebase(canon(content), was or path, path, articles_only=True), path)
     m = H1_RE.match(body)
     if m:
         body = body[m.end():]
@@ -169,11 +177,115 @@ def api_upload(path, filepath):
     with urllib.request.urlopen(req) as r:
         return json.loads(r.read())
 
-def to_remote(content):
-    """Body as YouTrack stores it: no leading H1."""
+def to_remote(content, path):
+    """Body as YouTrack stores it: no leading H1, and articles linked by ID."""
     body = canon(content)
     m = H1_RE.match(body)
-    return canon(body[m.end():]) if m else body
+    return link_out(canon(body[m.end():]) if m else body, path)
+
+# ---- links ------------------------------------------------------------------
+# YouTrack serves every page with <base href="/">, so a file path in an article
+# resolves against the site root and opens nothing. articles/<ID> resolves
+# from that same root to the article wherever it sits in the tree. The repo
+# needs the opposite, a path relative to the file. Hence the translation, and
+# only at the API boundary: files and merge bases both hold paths.
+#
+# Code spans and fenced blocks are never translated. A link naming something
+# that is not an article (a design record, a source file) is left alone: it
+# has nothing to point at in YouTrack.
+LINK_RE = re.compile(r'(\]\()([^)\s]+)((?:[ \t]+"[^"\n]*")?\))')
+CODE_RE = re.compile(r'(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)')
+FENCE_RE = re.compile(r'^[\s>]*(`{3,}|~{3,})(.*)$')
+REMOTE_LINK_RE = re.compile(
+    r'^(?:' + re.escape(URL) + r'/|/)?(?:projects/[^/?#]+/)?articles/'
+    r'(' + re.escape(PROJECT) + r'-A-[0-9]+)(?:/[^?#]*)?(#.*)?$')
+
+ID_AT = {}          # path -> readable article ID
+PATH_OF = {}        # readable article ID -> path
+MOVES = {}          # normalised old path -> new path, for this run
+ARRIVED = set()     # where untracked files land this run; a dry run has not put them there
+
+def index_articles(pairs):
+    ID_AT.clear(); PATH_OF.clear()
+    for path, ref in pairs:
+        if ref:
+            ID_AT[os.path.normpath(path)] = ref
+            PATH_OF[ref] = os.path.normpath(path)
+
+def map_links(text, fn):
+    """Apply fn to every link target outside code."""
+    def prose(chunk):
+        return LINK_RE.sub(lambda m: m.group(1) + fn(m.group(2)) + m.group(3), chunk)
+    out, fence = [], None
+    for line in text.split('\n'):
+        m = FENCE_RE.match(line)
+        if fence:
+            if m and m.group(1).startswith(fence) and not m.group(2).strip():
+                fence = None
+        elif m and not (m.group(1)[0] == '`' and '`' in m.group(2)):
+            fence = m.group(1)
+        else:
+            parts, at = [], 0
+            for c in CODE_RE.finditer(line):
+                parts += [prose(line[at:c.start()]), c.group(0)]
+                at = c.end()
+            line = ''.join(parts) + prose(line[at:])
+        out.append(line)
+    return '\n'.join(out)
+
+def rel_link(target, fromdir):
+    """A relative link from fromdir: always forward slashes, whatever the OS."""
+    return os.path.relpath(target, fromdir or '.').replace(os.sep, '/')
+
+def is_path(target):
+    return not re.match(r'^([A-Za-z][A-Za-z0-9+.-]*:|/|#)', target)
+
+def link_out(text, path):
+    def fn(t):
+        body, sep, frag = t.partition('#')
+        if not body or not is_path(t): return t
+        ref = ID_AT.get(os.path.normpath(os.path.join(os.path.dirname(path), body)))
+        return f'articles/{ref}{sep}{frag}' if ref else t
+    return map_links(text, fn)
+
+def link_in(text, path):
+    def fn(t):
+        m = REMOTE_LINK_RE.match(t)
+        if not m or m.group(1) not in PATH_OF: return t
+        return rel_link(PATH_OF[m.group(1)], os.path.dirname(path)) + (m.group(2) or '')
+    return map_links(text, fn)
+
+def rebase(text, old, new, articles_only=False):
+    """Rewrite paths for a file that went from old to new, among files that
+    went as MOVES says. Two things shift at once: a link's TARGET may have
+    moved, and the file HOLDING the link may have moved, which changes what
+    its relative paths mean. Resolve against where the file was, remap
+    through the moves, re-relativise to where it now is."""
+    if not MOVES: return text
+    olddir, newdir = os.path.dirname(os.path.normpath(old)), os.path.dirname(os.path.normpath(new))
+    images = set(refs_of(text))
+    def fn(t):
+        body, sep, frag = t.partition('#')
+        if not body or not is_path(t): return t
+        # an image is named by filename alone and follows as an attachment;
+        # a path would break its embed in YouTrack
+        if t in images and '/' not in body: return t
+        tgt = os.path.normpath(os.path.join(olddir, body))
+        tgt = MOVES.get(tgt, tgt)
+        if tgt not in ID_AT:
+            # only rewrite what actually resolves; a link that named nothing
+            # before is a defect in the document, not something to invent a
+            # new path for
+            if articles_only or not (os.path.exists(tgt) or tgt in ARRIVED): return t
+        slash = '/' if body.endswith('/') else ''
+        return rel_link(tgt, newdir) + slash + sep + frag
+    return map_links(text, fn)
+
+IMG_RE = re.compile(r'!\[[^\]]*\]\(([^)\s]+)\)')
+
+def refs_of(text):
+    return [r for r in IMG_RE.findall(text)
+            if not re.match(r'^(https?:|data:|#)', r)]
 
 def read_file(p):
     try:
@@ -347,7 +459,7 @@ if bootstrapping and os.path.isdir(KB) and local_md() and not FORCE:
              'pushed up on this first sync.')
 
 report = {k: [] for k in ('Pulled', 'Pushed', 'Merged', 'CONFLICTS', 'Moved', 'Deleted', 'New', 'Notes')}
-MOVES = {}          # normalised old path -> new path, for this run
+SENT = {}           # article -> the body this run sent
 conflict_count = 0
 
 def base_path(aid): return os.path.join(BASE_DIR, aid + '.md')
@@ -356,6 +468,16 @@ def put_base(aid, content):
     if not DRY: write_file(base_path(aid), content)
 def drop_base(aid):
     if not DRY and os.path.isfile(base_path(aid)): os.remove(base_path(aid))
+
+# Saved at the end, after every article created or first pulled, and before
+# any request that follows files being moved or renamed. A request that fails
+# with those unrecorded leaves the next run taking the file for a new
+# document, and creating a second article.
+def save_state():
+    if DRY: return
+    os.makedirs(SYNC, exist_ok=True)
+    with open(STATE_FILE, 'w', encoding='utf-8') as f:
+        json.dump(state, f, indent=2, sort_keys=True)
 
 # normalize local moves: a file missing from its recorded path whose exact
 # content shows up at an unrecorded path moved locally - move it back.
@@ -376,12 +498,126 @@ for aid, e in sorted(smap.items()):
         present.discard(match); present.add(e['path'])
         report['Notes'].append(f'normalized local move: {match} -> {e["path"]} (structure flows down; rearrange in YouTrack)')
 
+# An article is marked 'settling' from its creation until its file has taken
+# its final name. One still marked belongs to a run that failed partway, and
+# keeps the path it was created at: the server alone would flatten a section
+# whose children do not exist yet, stranding them. It settles below, with
+# whatever this run creates.
+for aid, e in smap.items():
+    if aid in paths and e.get('settling'):
+        paths[aid] = e['path']
+
+# ---- moves, and the links that follow them ----------------------------------
+# Every move happens before any content is compared, so local file, base and
+# YouTrack are compared as they read at the new paths.
+#
+# The base follows a move only for links between articles: those are IDs in
+# YouTrack, so a move is no edit to them. Any other path really does change in
+# the article, and leaving the base behind is what gets it pushed.
+WAS = {}            # article -> its path before this run
+DIR_MOVES = {}      # a section's directory before this run -> where it is now
+owned = {os.path.dirname(e['path']) for e in smap.values()
+         if os.path.basename(e['path']) == 'README.md'}
+for aid in sorted(set(paths) & set(smap)):
+    cur, desired = smap[aid]['path'], paths[aid]
+    WAS[aid] = cur
+    if cur != desired:  # KB rename / move
+        if not DRY and os.path.isfile(cur):
+            os.makedirs(os.path.dirname(desired) or '.', exist_ok=True)
+            shutil.move(cur, desired)
+        report['Moved'].append(f'{cur} -> {desired}')
+        MOVES[os.path.normpath(cur)] = os.path.normpath(desired)
+        smap[aid]['path'] = desired
+        if os.path.basename(cur) == os.path.basename(desired) == 'README.md':
+            DIR_MOVES[os.path.dirname(cur)] = os.path.dirname(desired)
+
+index_articles((paths[i], by_id[i].get('idReadable')) for i in paths)
+
+# What the sync does not track follows its section. A section's move is its
+# directory's move: a document not yet synced, an image, a folder of drafts
+# all belong to the section they sit in. Left behind, a new document is in a
+# directory no article owns, and a second section is created to hold it. The
+# owner is the nearest section directory as it stood before the moves.
+NEWTEXT = {}        # followed document -> its text at the new path
+touched = 0
+if DIR_MOVES:
+    tracked = known | {e['path'] for e in smap.values()}
+    plan = []
+    for dp, dns, fns in os.walk(KB):
+        dns[:] = [d for d in dns if d != '.yt-sync']
+        for fn in fns:
+            f = canon_path(os.path.join(dp, fn))
+            if f in tracked: continue
+            d = os.path.dirname(f)
+            while d != KB and d not in owned and os.path.dirname(d) != d:
+                d = os.path.dirname(d)
+            if d in DIR_MOVES:
+                plan.append((f, os.path.join(DIR_MOVES[d], os.path.relpath(f, d))))
+    # One file may be headed where another is leaving, so take whichever has
+    # a free place until none does. A dry run has moved nothing away yet.
+    gone = set(MOVES) if DRY else set()
+    followed = []
+    while plan:
+        ready = [(o, n) for o, n in plan
+                 if not os.path.exists(n) or os.path.normpath(n) in gone]
+        if not ready: break
+        for o, n in ready:
+            if not DRY:
+                os.makedirs(os.path.dirname(n) or '.', exist_ok=True)
+                shutil.move(o, n)
+            gone.add(os.path.normpath(o))
+            MOVES[os.path.normpath(o)] = os.path.normpath(n)
+            ARRIVED.add(os.path.normpath(n))
+            followed.append((o, n))
+            if o in unknown: unknown[unknown.index(o)] = n
+            report['Moved'].append(f'{o} -> {n}  (follows its section)')
+        plan = [x for x in plan if x not in ready]
+    for o, n in plan:
+        # not created this run either: where it sits, it would get a section
+        # of its own
+        if o in unknown: unknown.remove(o)
+        report['Notes'].append(f'{o} left where it is: its section moved, and {n} is taken. '
+                               'Move it there by hand, then sync again.')
+    for o, n in followed:
+        if not n.endswith('.md'): continue
+        text = read_file(o if DRY else n)
+        if text is None: continue
+        NEWTEXT[n] = rebase(text, o, n)
+        if NEWTEXT[n] != text:
+            touched += 1
+            if not DRY: write_file(n, NEWTEXT[n])
+
+LOCAL, BASE = {}, {}    # rebased text; a dry run has it nowhere else
+if MOVES:
+    for aid, e in smap.items():
+        was, now = WAS.get(aid, e['path']), e['path']
+        text = read_file(now if not DRY or os.path.isfile(now) else was)
+        if text is not None:
+            LOCAL[aid] = rebase(text, was, now)
+            if LOCAL[aid] != text:
+                touched += 1
+                if not DRY: write_file(now, LOCAL[aid])
+        b = read_base(aid)
+        if b is not None:
+            BASE[aid] = rebase(b, was, now, articles_only=True)
+            if BASE[aid] != b: put_base(aid, BASE[aid])
+    if touched:
+        report['Notes'].append(
+            f'links updated to follow the moves above, in {touched} file(s)')
+    save_state()
+
 # ---- per-article sync -------------------------------------------------------
+
+def push(aid, text, path):
+    body = to_remote(text, path)
+    if not DRY: api(f'/api/articles/{aid}?fields=id', {'content': body})
+    SENT[aid] = body
 
 for aid in sorted(paths):
     a = by_id[aid]
     desired = paths[aid]
-    remote = to_local(a.get('summary'), a.get('content'))
+    cur = WAS.get(aid, desired)
+    remote = to_local(a.get('summary'), a.get('content'), desired, cur)
     e = smap.get(aid)
 
     if e is None:  # new in the KB
@@ -393,22 +629,19 @@ for aid in sorted(paths):
         if not DRY: write_file(desired, remote)
         put_base(aid, remote)
         smap[aid] = {'path': desired, 'summary': a.get('summary'), 'idReadable': a.get('idReadable')}
+        save_state()
         report['Pulled'].append(f'{desired}  (new: "{a.get("summary")}")')
         continue
 
     e.pop('orphaned', None)  # article is back; clear any orphan flag
-    cur = e['path']
-    if cur != desired:  # KB rename / move
-        if not DRY and os.path.isfile(cur):
-            os.makedirs(os.path.dirname(desired) or '.', exist_ok=True)
-            shutil.move(cur, desired)
-        report['Moved'].append(f'{cur} -> {desired}')
-        MOVES[os.path.normpath(cur)] = os.path.normpath(desired)
-        e['path'] = desired
     e['summary'] = a.get('summary'); e['idReadable'] = a.get('idReadable')
 
-    local = read_file(desired if not DRY else (desired if os.path.isfile(desired) else cur))
-    base = read_base(aid)
+    local = LOCAL.get(aid)
+    if local is None:
+        local = read_file(desired)
+    base = BASE.get(aid)
+    if base is None:
+        base = read_base(aid)
 
     if local is None:  # locally deleted
         if ALLOW_DELETE and not PULL_ONLY:
@@ -424,14 +657,26 @@ for aid in sorted(paths):
         report['CONFLICTS'].append(f'{desired}  (unresolved markers from a previous sync - resolve, then re-run)')
         continue
 
-    lc, rc = local != (base or ''), remote != (base or '')
+    lc = local != (base or '')
+    # two spellings of one link are not an edit
+    rc = link_out(remote, desired) != link_out(base or '', desired)
     if not lc and not rc:
+        stored = canon(a.get('content'))
+        if link_out(rebase(stored, cur, desired, articles_only=True), desired) != stored:
+            # articles still linked by path: pushed before links were translated
+            if PULL_ONLY:
+                report['Notes'].append(f'{desired} links articles by path in the KB (pending push; run without --pull-only)')
+            else:
+                push(aid, local, desired)
+                report['Pushed'].append(f'{desired}  (links)')
+        if e.get('settling'):
+            SENT.setdefault(aid, stored)  # what an earlier run sent
         continue
     if lc and not rc:
         if PULL_ONLY:
             report['Notes'].append(f'{desired} has local edits (pending push; run without --pull-only)')
         else:
-            if not DRY: api(f'/api/articles/{aid}?fields=id', {'content': to_remote(local)})
+            push(aid, local, desired)
             put_base(aid, local)
             report['Pushed'].append(desired)
     elif rc and not lc:
@@ -439,14 +684,14 @@ for aid in sorted(paths):
         put_base(aid, remote)
         report['Pulled'].append(desired)
     else:
-        merged, clean = merge3(base or '', local, remote)
+        same = lambda text: link_in(link_out(text, desired), desired)  # one spelling per link
+        merged, clean = merge3(same(base or ''), same(local), same(remote))
         if clean:
             if PULL_ONLY:
                 report['Notes'].append(f'{desired} merges cleanly with KB edits (pending; run without --pull-only)')
                 continue
-            if not DRY:
-                write_file(desired, merged)
-                api(f'/api/articles/{aid}?fields=id', {'content': to_remote(merged)})
+            if not DRY: write_file(desired, merged)
+            push(aid, merged, desired)
             put_base(aid, merged)
             report['Merged'].append(desired)
         else:
@@ -510,7 +755,8 @@ new_files = sorted((u for u in unknown if u not in orphan_paths),
 created_ids = []
 
 for nf in new_files:
-    content = read_file(nf) or ''
+    # a dry run has not moved a file that followed its section
+    content = (NEWTEXT[nf] if DRY and nf in NEWTEXT else read_file(nf)) or ''
     if HAS_MARKERS.search(content):
         conflict_count += 1
         report['CONFLICTS'].append(f'{nf}  (new file contains conflict markers; not pushed)')
@@ -546,15 +792,18 @@ for nf in new_files:
             stalled = True
             break
         stub_title = title_of(rp, read_file(rp))
-        payload = {'summary': stub_title, 'content': to_remote(read_file(rp) or ''), 'project': {'id': pid}}
+        payload = {'summary': stub_title, 'content': to_remote(read_file(rp) or '', rp), 'project': {'id': pid}}
         if parent: payload['parentArticle'] = {'id': parent}
         made = api('/api/articles?fields=id,idReadable', payload)
-        smap[made['id']] = {'path': rp, 'summary': stub_title, 'idReadable': made.get('idReadable')}
+        smap[made['id']] = {'path': rp, 'summary': stub_title, 'idReadable': made.get('idReadable'),
+                            'settling': True}
         put_base(made['id'], read_file(rp) or '')
         if read_file(rp) is None: write_file(rp, '')
         dir_article[cd] = made['id']
+        SENT[made['id']] = payload['content']
         parent = made['id']
         created_ids.append(made['id'])
+        save_state()
         report['New'].append(f'{rp} -> section "{stub_title}"')
     if stalled:
         # break only left the stub loop; without this the document would be
@@ -565,12 +814,15 @@ for nf in new_files:
     if os.path.basename(nf) == 'README.md' and d in dir_article:
         continue  # created above as the section article
     title = title_of(nf, content)
-    payload = {'summary': title, 'content': to_remote(content), 'project': {'id': pid}}
+    payload = {'summary': title, 'content': to_remote(content, nf), 'project': {'id': pid}}
     if parent: payload['parentArticle'] = {'id': parent}
     made = api('/api/articles?fields=id,idReadable', payload)
-    smap[made['id']] = {'path': nf, 'summary': title, 'idReadable': made.get('idReadable')}
+    smap[made['id']] = {'path': nf, 'summary': title, 'idReadable': made.get('idReadable'),
+                        'settling': True}
     put_base(made['id'], content)
+    SENT[made['id']] = payload['content']
     created_ids.append(made['id'])
+    save_state()
     report['New'].append(f'{nf} -> article "{title}" ({made.get("idReadable")})')
 
 # newborn articles get their ID stamped into the file/dir name (PROJ-A-12_...)
@@ -612,8 +864,40 @@ def settle_name(aid):
         e['path'] = newp
         report['Notes'].append(f'renamed {p} -> {newp} (ID prefix)')
 
-for aid in created_ids:  # shallow-first: section dirs precede their leaves
-    settle_name(aid)
+born_at = {aid: e['path'] for aid, e in smap.items()}
+settling = []
+if not DRY and not PULL_ONLY:
+    # this run's, and any a failed run left
+    settling = sorted((i for i, e in smap.items() if e.get('settling') and not e.get('orphaned')),
+                      key=lambda i: (smap[i]['path'].count(os.sep),
+                                     os.path.basename(smap[i]['path']) != 'README.md'))
+for aid in settling:  # shallow-first: section dirs precede their leaves
+    if os.path.isfile(smap[aid]['path']):
+        settle_name(aid)
+    smap[aid].pop('settling')
+
+if settling:
+    # A new article has no ID until it exists, and takes its name from that
+    # ID. So links to it are settled afterwards: the renames are followed, and
+    # whatever this run sent is sent again with the IDs in it.
+    live = {i: e for i, e in smap.items() if not e.get('orphaned')}
+    index_articles((e['path'], e.get('idReadable')) for e in live.values())
+    MOVES.clear()
+    MOVES.update((os.path.normpath(born_at[i]), os.path.normpath(e['path']))
+                 for i, e in live.items() if born_at[i] != e['path'])
+    settled = {}
+    for aid, e in live.items():
+        text = read_file(e['path'])
+        if text is None or HAS_MARKERS.search(text): continue
+        new = rebase(text, born_at[aid], e['path'])
+        if new != text: write_file(e['path'], new)
+        if aid in SENT: settled[aid] = new
+    save_state()
+    # each base only after its push: whatever fails is pushed by the next run
+    for aid, new in settled.items():
+        path = live[aid]['path']
+        if to_remote(new, path) != SENT[aid]: push(aid, new, path)
+        put_base(aid, new)
 
 # ---- finish -----------------------------------------------------------------
 
@@ -628,12 +912,6 @@ for aid in created_ids:  # shallow-first: section dirs precede their leaves
 # gets a new filename - that rule lives in the skill, and this code simply
 # never touches a name that already exists. Stale attachments accumulate and
 # are harmless; clearing them is a manual job.
-IMG_RE = re.compile(r'!\[[^\]]*\]\(([^)\s]+)\)')
-
-def refs_of(text):
-    return [r for r in IMG_RE.findall(text)
-            if not re.match(r'^(https?:|data:|#)', r)]
-
 def api_download(url, dest):
     req = urllib.request.Request(
         url if url.startswith('http') else URL + url,
@@ -740,51 +1018,6 @@ def push_attachments():
 pull_attachments()
 push_attachments()
 
-# ---- follow the renames into every link ------------------------------------
-# Structure flows down, so the sync moves files whenever an article is
-# retitled or re-parented - and until now it left every reference to the old
-# path pointing at nothing, then printed a reminder asking a human to go and
-# fix them. Measured on one KB mid-migration: 511 dead against 37 working.
-# Two things shift at once and both are handled here: a link's TARGET may
-# have moved, and the file HOLDING the link may have moved, which changes
-# what its relative paths mean. Resolve against where the file was, remap
-# through the moves, re-relativise to where it now is.
-LINK_RE = re.compile(r'(\]\()([^)\s]+)(\))')
-
-def follow_moves():
-    if not MOVES: return
-    new2old = {v: k for k, v in MOVES.items()}
-    touched = 0
-    for aid, e in smap.items():
-        if e.get('orphaned'): continue
-        new = os.path.normpath(e['path'])
-        if not os.path.isfile(new): continue
-        old = new2old.get(new, new)
-        olddir, newdir = os.path.dirname(old), os.path.dirname(new)
-        text = read_file(new)
-        if text is None: continue
-        def sub(mo):
-            pre, t, post = mo.groups()
-            if re.match(r'^(https?:|mailto:|#)', t): return mo.group(0)
-            body, sep, frag = t.partition('#')
-            if not body: return mo.group(0)
-            tgt = os.path.normpath(os.path.join(olddir, body))
-            tgt = MOVES.get(tgt, tgt)
-            # only rewrite what actually resolves; a link that named nothing
-            # before is a defect in the document, not something to invent a
-            # new path for
-            if not os.path.exists(tgt): return mo.group(0)
-            return pre + os.path.relpath(tgt, newdir or '.') + sep + frag + post
-        out = LINK_RE.sub(sub, text)
-        if out != text:
-            touched += 1
-            if not DRY: write_file(new, out)
-    if touched:
-        report['Notes'].append(
-            f'links updated to follow the moves above, in {touched} file(s)')
-
-follow_moves()
-
 if not DRY:
     # Prune dirs emptied by moves/deletes. Ask the filesystem, do not trust
     # os.walk's dns/fns: those are captured on the way DOWN, so a parent whose
@@ -796,9 +1029,7 @@ if not DRY:
             if not os.listdir(dp): os.rmdir(dp)
         except OSError:
             pass
-    os.makedirs(SYNC, exist_ok=True)
-    with open(STATE_FILE, 'w', encoding='utf-8') as f:
-        json.dump(state, f, indent=2, sort_keys=True)
+    save_state()
 
 prefix = '(dry run) ' if DRY else ''
 total = sum(len(v) for v in report.values())

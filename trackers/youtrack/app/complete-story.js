@@ -6,7 +6,7 @@ exports.aiTool = {
   name: 'complete_story',
   description:
     'Validate whether a story is ready to be closed. Checks that every AC item is done and, when the story carries the "needs-gherkin" tag, that a "## QA" section with Gherkin scenarios is present. ' +
-    'Returns a verdict and next actions; it does NOT change the issue state - use the standard update_issue tool to move it once ready=true. Call this before declaring any story finished.',
+    'Returns a verdict and next actions; it does NOT change the issue state - use the standard update_issue tool to move it once ready=true: to the review or testing column without asking, to the done column only after the user confirms. Call this before declaring any story finished.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -60,7 +60,7 @@ exports.aiTool = {
       openDiscoveredWork: openDiscovered,
       nextActions: nextActions,
       message: ready
-        ? 'Story is ready to close. Use update_issue to set its state, and confirm with the user.'
+        ? 'Story is ready to close. Use update_issue to move it: to the review or testing column where the board has one, without asking, and say that you did; straight to the done column only after confirming with the user.'
         : 'Story is NOT ready to close. Work through nextActions.',
     };
   },

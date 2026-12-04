@@ -29,7 +29,7 @@ pointer's connection env → legacy `github.env` → `gh auth token`.
 | `story.completeCheck` | Parse AC yourself: all checked? `needs-gherkin` label but no `## QA` section? Open discovered issues referencing this one? Report; don't close otherwise |
 | `story.next` | Search: `label:ready-for-agent state:open` , prefer `priority:show-stopper` > `priority:critical` > ... labels when present |
 | Stage on pickup | Projects mode: `scripts/gh-stage.sh N "Develop"` (real column names from `.agents/config/dimensions.md` or the script's error listing; auto-adds the issue to the project). Issues-only: no-op - say so once |
-| Stage on completion | Projects mode: move to the review/testing column when one exists (implementer-done = ready for verification; a human moves it to done), else the done column. Also close the issue when the board's done column implies it - ask if unsure. Issues-only: close the issue (completed) |
+| Stage on completion | Projects mode: move to the review/testing column when one exists, without asking (implementer-done = ready for verification; a human moves it to done), else the done column, after confirming with the user. Also close the issue when the board's done column implies it - ask if unsure. Issues-only: close the issue (completed), after confirming with the user |
 | Priority / Estimate (planning, triage only) | Projects mode: project fields (edit in UI or GraphQL). Issues-only: `priority:<level>` labels |
 
 ## Detecting what's available

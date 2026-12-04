@@ -19,11 +19,8 @@ scripts/yt-sync.sh [KB_DIR] [--project KEY] [--root "Title"]
   push; KB-only change → pull; both → merge, conflicts get git markers
   and are never pushed until resolved. Exit codes: 0 ok, 1 error,
   2 conflicts to resolve.
-- Structure flows down: KB moves/renames move local files (reported
-  under Moved - update indexes that referenced old paths). Local moves
-  are moved back. A new local file's directory picks its parent at
-  birth; missing section dirs birth stub section articles from their
-  `README.md`.
+- Structure flows down: KB moves/renames move local files (reported under Moved - update indexes that referenced old paths). Local moves are moved back. A new local file's directory picks its parent at birth; missing section dirs birth stub section articles from their `README.md`.
+- **A section that moves takes its directory with it.** When a section is renamed or re-parented in the KB, everything in its directory that the sync does not track follows it: a document not yet synced, an image, a folder of drafts. Each is reported under Moved as "follows its section", and links to and from it are rewritten. A file whose place in the new directory is taken is left where it is and reported, and is not created as an article in that run: move it by hand and sync again.
 - Deletes: KB delete prunes an unedited local file, conflicts an edited
   one. Local delete is report-only unless `--allow-delete` (soft-deletes
   the article).
@@ -40,6 +37,7 @@ scripts/yt-sync.sh [KB_DIR] [--project KEY] [--root "Title"]
 - Bootstrap: empty `KB_DIR` pulls the whole KB. Non-empty without sync
   state refuses unless `--force`, which adopts every file as a new
   article (the legacy-adoption path).
+- **A sync that failed partway:** run it again, and do not rename or delete the new files first. Each created article is recorded as soon as YouTrack answers, marked `settling` in the state until its file has its final name, and the next sync resumes from there. A request YouTrack carried out but whose answer was lost cannot be recorded, so after a timeout look for that one article in the KB before re-running.
 - **Leaf → section recovery.** A section created as a bare file is a
   leaf article. Local layout is DERIVED, not chosen: an article with
   children is a directory, one without is a file, decided from the KB
@@ -62,6 +60,7 @@ scripts/yt-sync.sh [KB_DIR] [--project KEY] [--root "Title"]
   ask for or accept tokens in conversation - if authentication fails,
   point the user at `.agents/setup.sh` (or the installer, on older
   binds).
+- **Links.** Link one document to another by relative path, `[Title](../decisions/PROJ-A-7_title.md)`. YouTrack resolves a relative link against the site root, so the path would open nothing there: push stores `[Title](articles/PROJ-A-7)` and pull restores the path, also for an article URL pasted in the browser. Code spans and fenced blocks are left as written. So are links to a directory or to anything that is not an article, which work only in the repo. Do not add the ID after a link: YouTrack renders a bare ID as the article's title, so the title shows twice. Articles that still hold path links are converted on the next sync.
 - **Images.** Put the file beside the document and embed it by filename
   alone - `![Flow](checkout-flow.png)`. YouTrack resolves an embed against
   that article's own attachments, by name, so a path (`images/x.png`)

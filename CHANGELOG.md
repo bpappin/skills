@@ -12,6 +12,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+Nothing yet.
+
+## [2026.12.04]
+
 ### Changed
 
 - **A finished story moves to review without a question first.** `story-workflow` told the agent to confirm with the user before every completion move, so each story that passed its completion check stopped to ask, and the answer was always yes. The review or testing column is not done: it means the implementer thinks the work is finished and it is waiting to be verified, the move is reversible, and that column is where the person's look at the work happens. The agent now makes that move itself and says that it did. Confirmation is kept for the move that has no check after it - straight to the done column on a board with no review column, and closing an issue on GitHub without a project board. Setting State to its resolution follows the same rule as the Stage move it goes with, and the skill now says to read the project's fields first: a project with only one of the two fields refuses the other. The `story_complete_story` tool's answer said to confirm with the user and now says the same as the skill; app 0.7.1, and a deployed app keeps the old wording until it is redeployed. story-workflow 1.33.

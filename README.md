@@ -53,11 +53,7 @@ troubleshooting.
 Sixteen of these skills form a coupled system, installed together by the
 wizard.
 
-The wizard is the only place credentials are handled — skills never ask for
-tokens. It stores connections under `~/.agents/story-tools/`, registers the
-MCP server per agent (Claude Code, Gemini CLI, Antigravity, VS Code/Copilot,
-Codex), deploys the YouTrack app when permissions allow, and binds projects
-via a non-secret pointer at `<repo>/.agents/config/story-tools.json`.
+The wizard is the only place credentials are handled — skills never ask for tokens. It stores connections under `~/.agents/story-tools/`, registers the MCP server per agent (Claude Code, Gemini CLI, Antigravity, VS Code/Copilot, Copilot CLI, Codex, Cursor, Kiro, Zed, OpenCode, Grok, Pi, Cline, OpenClaw) and in the shared `~/.agents/mcp.json`, names any installed agent it could not set up, deploys the YouTrack app when permissions allow, and binds projects via a non-secret pointer at `<repo>/.agents/config/story-tools.json`.
 Re-running it in a bound project offers a refresh, or a full reconfigure.
 
 The pipeline: **triage** (inbound) / **to-prd** → **to-issues** (planning) →

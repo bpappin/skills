@@ -1,11 +1,11 @@
 ---
 name: project-docs
-description: Decide where a document belongs in a repo's docs/ tree, name it so it is findable, and keep the sections coherent as the tree grows. Filing only - no publishing, no sync, no tracker. Use when placing a new document, creating a section, or tidying a docs tree that has drifted. Triggers - "where should this go", "file this", "what section", "our docs are a mess".
+description: Decide where a document belongs in a repo's docs/ tree, name it so it is findable, and keep the sections coherent as the tree grows. Filing only - no publishing, no sync, no tracker. NOT for writing the document itself - a decision, a PRD and an investigation each have their own skill. Use when placing a new document, creating a section, or tidying a docs tree that has drifted. Triggers - "where should this go", "file this", "what section", "our docs are a mess".
 license: MIT
 compatibility: Standalone. Filing conventions only - no network, no scripts, no tracker.
 metadata:
   author: bpappin
-  version: "1.13"
+  version: "1.14"
 ---
 
 # Project Docs
@@ -28,7 +28,7 @@ Ask what the document *is*, not what prompted it. The same conversation can prod
 - It describes **how a thing IS**, and gets updated in place → `specifications/`
 - It is an external fact the project must live with → `reference/`
 - It tells someone **how to do** something → `guides/`
-- It is a slice of work someone can pick up, with acceptance criteria → `stories/`
+- It is a slice of work someone can pick up, with acceptance criteria - or work captured for later that is not that yet → `stories/`
 - It is written to send to someone outside the project → `outbox/`
 
 If two fit, the document is probably two documents. Split it rather than filing a hybrid nobody can find.
@@ -39,10 +39,10 @@ If two fit, the document is probably two documents. Split it rather than filing 
 |---|---|
 | `decisions/` | Architecture decision records. One hard-to-reverse choice each. The *decision* is append-only - reversing it takes a new record that supersedes this one - while the document around it is maintained: a fact that was wrong, or a name that has since changed, is corrected in place |
 | `requirements/` | PRD narratives. The stories that implement one live in `stories/`; the PRD lists them in its `## Stories` table |
-| `stories/` | The work itself - one file per story, `STRY-NNNN-slug.md`, status in its frontmatter (`to-stories`) |
+| `stories/` | The work itself - one file per story, `STRY-NNNN-slug.md`, status in its frontmatter (`to-stories`). Work captured for later waits here too, in the same sequence, until it is triaged (`triage`) |
 | `specifications/` | How a thing IS - architecture, component specs; updated in place. May be **binding**: where the project says so, code contradicting a specification is a bug in the code, not a stale document. The section's `README.md` is where that is declared. Numbered `DOC-`, sharing the sequence with `documents/` |
 | `research/` | Investigations - question, trail, findings. Postmortems and worked case studies belong here |
-| `reference/` | External facts: vendors, regulations, domain material - and the **Domain Glossary**, the project's canonical terms |
+| `reference/` | External facts: vendors, regulations, domain material - the **Domain Glossary**, the project's canonical terms - and `out-of-scope.md`, the ideas the project has decided against |
 | `guides/` | How-to - onboarding, environment, CI. Numbered `DOC-`, sharing the sequence with `documents/` |
 | `testing/` | Durable feature test plans - a folder per feature, its README the index, one file per sequence. A run is not recorded here |
 | `compliance/` | Legal and regulatory rules the work must satisfy |
@@ -69,7 +69,7 @@ If two fit, the document is probably two documents. Split it rather than filing 
 | `PRD-` | Requirements | `to-prd` |
 | `RAD-` | Research logs | `to-rad` |
 | `DOC-` | Documents | - |
-| `STRY-` | Stories | `to-stories` |
+| `STRY-` | Stories, and captures that are not stories yet | `to-stories`, `triage` |
 
 **A guide is a `DOC-` in `guides/`, and a specification is a `DOC-` in `specifications/`.** The directory already says what a document is *about*; the prefix says how to *read* it. That is what separates `RAD-`, `ADR-` and `PRD-` - inconclusive, settled, normative - and why those cannot collapse into each other even when they cover the same subject. A specification and an informational page are both descriptive prose maintained in place, so they share a sequence.
 

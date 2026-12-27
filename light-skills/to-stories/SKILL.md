@@ -5,7 +5,7 @@ license: MIT
 compatibility: Standalone. No tracker, no network, no scripts - stories are files in the repo.
 metadata:
   author: bpappin
-  version: "1.6"
+  version: "1.7"
 ---
 
 # To Stories
@@ -102,7 +102,7 @@ write that rather than padding.>
 
 **Reference the source however it can actually be found again.** A repo path when the source is here; otherwise the ticket key, the page title and its system, or a URL - whatever a reader could paste somewhere and land on the right thing. "The PRD" is not a reference.
 
-**Frontmatter fields.** `status` is one of `todo`, `doing`, `done`, `blocked`, `dropped`. `topic` groups related stories the way a tag would - one shared value across a batch, Title Case, usually the feature name. `blocked_by` is a list of story ids. Everything else is optional; omit a field rather than inventing a value for it.
+**Frontmatter fields.** `status` is one of `todo`, `doing`, `done`, `blocked`, `dropped`. A file at `needs-triage` or `needs-info` is a capture that is not a story yet - it has no acceptance criteria, so it is not work to pick up, and its ID is taken. `topic` groups related stories the way a tag would - one shared value across a batch, Title Case, usually the feature name. `blocked_by` is a list of story ids. Everything else is optional; omit a field rather than inventing a value for it.
 
 **Purpose and Specification are prose, not bullet fragments.** A story is read cold - by a new developer, a fresh agent, or you in three months - and these two sections exist so that reader does not reconstruct intent from a checklist. Purpose is required on every story. Specification is required wherever anything is non-obvious, which is most of them.
 

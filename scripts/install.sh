@@ -17,6 +17,8 @@
 #
 # Everything lives under one well-known root:
 #   ~/.agents/story-tools/connections/<name>.env   one server + your token for it
+#   ~/.agents/mcp.json                             the tracker's MCP server, for tools
+#                                                  that read the shared file (holds the token)
 #   ~/.agents/skills/                              user-level skills (avoid)
 #   <project>/.agents/                             per-project: skills + pointer (commit it)
 # Re-running shows every stored value and lets you change any of them.
@@ -313,12 +315,15 @@ register_agents_github() {  # $1 = connection name; GitHub hosted MCP server, PA
   local server mcp_url="https://api.githubcopilot.com/mcp/"
   server="$(gh_server_name "$conn")"   # 'github' stays 'github' - legacy shared credential
   local auth="Bearer $GITHUB_TOKEN"
+  MCP_UNSET=""
   if command -v claude >/dev/null; then
     claude mcp remove --scope user "$server" >/dev/null 2>&1 || true
-    claude mcp add --scope user --transport http "$server" "$mcp_url" \
-      --header "Authorization: $auth" >/dev/null \
-      && ok "Claude Code: '$server' (user scope)" \
-      || warn "Claude Code registration failed - run 'claude mcp add' manually"
+    if claude mcp add --scope user --transport http "$server" "$mcp_url" \
+         --header "Authorization: $auth" >/dev/null; then
+      ok "Claude Code: '$server' (user scope)"
+    else
+      mcp_unset "Claude Code - 'claude mcp add' failed: run it by hand"
+    fi
   fi
   if [[ -d "$HOME/.gemini" ]] || command -v gemini >/dev/null; then
     merge_json "$HOME/.gemini/settings.json" "mcpServers.$server" \
@@ -341,6 +346,8 @@ register_agents_github() {  # $1 = connection name; GitHub hosted MCP server, PA
       '{"type":"http","url":"'"$mcp_url"'","headers":{"Authorization":"'"$auth"'"}}'
     ok "VS Code / Copilot: user mcp.json"
   fi
+  register_mcp_more "$server" "$mcp_url" "$auth" || true
+  report_mcp_unset "$server" "$mcp_url"
 }
 
 ensure_labels() {  # $1 = owner/repo: reserved workflow labels, case-insensitive
@@ -418,6 +425,198 @@ with open(tmp, "w") as fh:
 os.chmod(tmp, 0o600)
 os.replace(tmp, f)
 MJPY
+}
+
+# Installed tools the registration step could not set up, one "Tool - why"
+# per line. A string, not an array: an empty array trips `set -u` on bash 3.2.
+MCP_UNSET=""
+mcp_unset() { MCP_UNSET="${MCP_UNSET}$1"$'\n'; }
+
+# merge_json for a config a person may have edited by hand. Several of these
+# files accept comments, which a rewrite would lose and which do not parse
+# here anyway: on failure the file is left exactly as it was.
+try_merge_json() { merge_json "$@" >/dev/null 2>&1; }
+
+# True when the tool's own help documents a header option on its add-server
+# command. Asked before that command is run, because several agent CLIs treat
+# arguments they do not recognise as a prompt: on a build without the
+# subcommand, the add would send its text - token included - to a model.
+mcp_cli_ready() {  # <tool> <subcommand...>
+  local out
+  out="$("$@" --help </dev/null 2>&1 || true)"
+  [[ "$out" == *--header* ]]
+}
+
+# Registrations beyond the agents each register function handles itself.
+# Returns 0 when it found at least one tool on this machine.
+#
+# Every entry here was checked against an installed build or the tool's own
+# documentation. A tool whose format is not confirmed is named at the end of
+# the step instead of being guessed at: a wrong guess writes a token into a
+# file nothing reads.
+register_mcp_more() {  # $1 server, $2 url, $3 Authorization header value
+  local server="$1" mcp_url="$2" auth="$3" any=1
+  local cfg="${XDG_CONFIG_HOME:-$HOME/.config}"
+  local entry='{"url":"'"$mcp_url"'","headers":{"Authorization":"'"$auth"'"}}'
+
+  # The shared file. Tools that follow the .agents convention read their MCP
+  # servers from it, so this one write covers each of them, including ones
+  # this installer has never heard of. It holds the token: merge_json leaves
+  # it readable by the user only, and keeps every other entry.
+  if try_merge_json "$AGENTS_HOME/mcp.json" "mcpServers.$server" "$entry"; then
+    ok "Shared file: ~/.agents/mcp.json (tools that follow the .agents convention)"
+  else
+    mcp_unset "~/.agents/mcp.json - not plain JSON, so it was left alone"
+  fi
+
+  if [[ -d "$HOME/.cursor" ]] || command -v cursor-agent >/dev/null || command -v cursor >/dev/null; then
+    any=0
+    if try_merge_json "$HOME/.cursor/mcp.json" "mcpServers.$server" "$entry"; then
+      ok "Cursor: ~/.cursor/mcp.json"
+    else
+      mcp_unset "Cursor - ~/.cursor/mcp.json is not plain JSON, so it was left alone"
+    fi
+  fi
+
+  if [[ -d "$HOME/.kiro" ]] || command -v kiro-cli >/dev/null || command -v kiro >/dev/null; then
+    any=0
+    # Its own 'mcp add' takes a URL but no header, so the file is written.
+    if try_merge_json "$HOME/.kiro/settings/mcp.json" "mcpServers.$server" "$entry"; then
+      ok "Kiro: ~/.kiro/settings/mcp.json"
+    else
+      mcp_unset "Kiro - ~/.kiro/settings/mcp.json is not plain JSON, so it was left alone"
+    fi
+  fi
+
+  if [[ -d "$cfg/zed" ]] || command -v zed >/dev/null; then
+    any=0
+    if try_merge_json "$cfg/zed/settings.json" "context_servers.$server" "$entry"; then
+      ok "Zed: settings.json (context_servers)"
+    else
+      mcp_unset "Zed - settings.json has comments, which a rewrite would lose: add it under Settings > AI > MCP Servers"
+    fi
+  fi
+
+  if [[ -d "$cfg/opencode" ]] || command -v opencode >/dev/null; then
+    any=0
+    # Written directly although 'opencode mcp add' exists: that command
+    # records its arguments, the token among them, in a log file. Its help is
+    # still asked, as the sign of a build that keeps servers under mcp.servers.
+    if ! command -v opencode >/dev/null || ! mcp_cli_ready opencode mcp add; then
+      mcp_unset "OpenCode - this build's config layout is not one the installer knows"
+    elif [[ -f "$cfg/opencode/opencode.jsonc" && ! -f "$cfg/opencode/opencode.json" ]]; then
+      mcp_unset "OpenCode - its config is opencode.jsonc, which is not rewritten here"
+    elif try_merge_json "$cfg/opencode/opencode.json" "mcp.servers.$server" \
+           '{"type":"remote","url":"'"$mcp_url"'","headers":{"Authorization":"'"$auth"'"}}'; then
+      ok "OpenCode: opencode.json"
+    else
+      mcp_unset "OpenCode - opencode.json is not plain JSON, so it was left alone"
+    fi
+  fi
+
+  # The rest have an add-server command that takes a header. Each writes its
+  # config readable by everyone, so the mode is tightened afterwards.
+  if command -v grok >/dev/null; then
+    any=0
+    if mcp_cli_ready grok mcp add \
+       && grok mcp add --transport http "$server" "$mcp_url" --header "Authorization: $auth" </dev/null >/dev/null 2>&1; then
+      chmod 600 "$HOME/.grok/config.toml" 2>/dev/null || true
+      ok "Grok: ~/.grok/config.toml"
+    else
+      mcp_unset "Grok - 'grok mcp add' failed, or takes no header on this build"
+    fi
+  fi
+
+  if command -v pi >/dev/null; then
+    any=0
+    if mcp_cli_ready pi mcp \
+       && pi mcp add "$server" --url "$mcp_url" --header "Authorization=$auth" </dev/null >/dev/null 2>&1; then
+      chmod 600 "$HOME/.pi/agent/mcp.json" 2>/dev/null || true
+      ok "Pi: ~/.pi/agent/mcp.json"
+    else
+      mcp_unset "Pi - 'pi mcp add' failed, or this build has no MCP command"
+    fi
+  fi
+
+  if command -v cline >/dev/null; then
+    any=0
+    if mcp_cli_ready cline mcp add \
+       && cline mcp add "$server" "$mcp_url" --transport http --header "Authorization: $auth" --yes </dev/null >/dev/null 2>&1; then
+      chmod 600 "$HOME/.cline/data/settings/cline_mcp_settings.json" 2>/dev/null || true
+      ok "Cline: cline_mcp_settings.json"
+    else
+      mcp_unset "Cline - 'cline mcp add' failed, or takes no header on this build"
+    fi
+  fi
+
+  if command -v openclaw >/dev/null; then
+    any=0
+    # Its add refuses a name that exists, so the old entry goes first. No
+    # probe: the save must not depend on the tracker answering right now.
+    if mcp_cli_ready openclaw mcp add; then
+      openclaw mcp unset "$server" </dev/null >/dev/null 2>&1 || true
+      if openclaw mcp add "$server" --url "$mcp_url" --transport streamable-http \
+           --header "Authorization=$auth" --no-probe </dev/null >/dev/null 2>&1; then
+        ok "OpenClaw: mcp.servers"
+      else
+        mcp_unset "OpenClaw - 'openclaw mcp add' failed"
+      fi
+    else
+      mcp_unset "OpenClaw - 'openclaw mcp add' takes no header on this build"
+    fi
+  fi
+
+  # Installed, and known not to be something this step can set up.
+  if command -v hermes >/dev/null; then
+    any=0; mcp_unset "Hermes - asks for the token itself: hermes mcp add $server --url <endpoint> --auth header"
+  fi
+  if [[ -d "$cfg/goose" ]] || command -v goose >/dev/null; then
+    any=0; mcp_unset "Goose - its config is YAML, which is not rewritten here: add a remote extension with 'goose configure'"
+  fi
+  if [[ -d "$HOME/.junie" ]] || command -v junie >/dev/null; then
+    any=0; mcp_unset "Junie - no registration method confirmed for it yet"
+  fi
+  if [[ -d "$HOME/.codeium/windsurf" ]]; then
+    any=0; mcp_unset "Windsurf - no registration method confirmed for it yet"
+  fi
+  if command -v zot >/dev/null; then
+    any=0; mcp_unset "zot - no registration method confirmed for it yet"
+  fi
+  return "$any"
+}
+
+# Closes the registration step: the installed tools that were NOT set up.
+# Listing only the successes reads as "everything is done", and the tool that
+# was skipped then loads the skills without the tools they call.
+report_mcp_unset() {  # $1 server, $2 url
+  [[ -n "$MCP_UNSET" ]] || return 0
+  blank
+  warn "Installed here but NOT set up with '$1':"
+  local line
+  while IFS= read -r line; do
+    if [[ -n "$line" ]]; then note "$line"; fi
+  done <<< "$MCP_UNSET"
+  note "To add it by hand: $2"
+  note "with the header  Authorization: Bearer <your token>"
+  if [[ -f "$AGENTS_HOME/mcp.json" ]] && grep -q "\"$1\"" "$AGENTS_HOME/mcp.json"; then
+    note "A tool that reads ~/.agents/mcp.json may already have it - check before adding."
+  fi
+}
+
+# Names of the registrations above that hold the server under another token.
+stale_more() {  # $1 server, $2 token
+  local srv="$1" tok="$2" cfg="${XDG_CONFIG_HOME:-$HOME/.config}" out="" pair f
+  for pair in "Shared-file|$AGENTS_HOME/mcp.json" "Cursor|$HOME/.cursor/mcp.json" \
+              "Kiro|$HOME/.kiro/settings/mcp.json" "Zed|$cfg/zed/settings.json" \
+              "OpenCode|$cfg/opencode/opencode.json" "Grok|$HOME/.grok/config.toml" \
+              "Pi|$HOME/.pi/agent/mcp.json" "Cline|$HOME/.cline/data/settings/cline_mcp_settings.json" \
+              "OpenClaw|$HOME/.openclaw/openclaw.json"; do
+    f="${pair#*|}"
+    if [[ -f "$f" ]] && grep -qE "\"$srv\"|mcp_servers\.$srv\]" "$f" && ! grep -qF "$tok" "$f"; then
+      out="$out ${pair%%|*}"
+    fi
+  done
+  printf '%s' "$out"
 }
 
 read_pointer() {  # $1 dir, $2 key -> value or empty
@@ -646,14 +845,18 @@ register_agents() {
   resolve_server
   local server="$MCP_SERVER" mcp_url="${YOUTRACK_URL%/}/mcp?customToolPackages=story-tools"
   local auth="Bearer $YOUTRACK_TOKEN" found=0
+  MCP_UNSET=""
 
   if command -v claude >/dev/null; then
+    found=1
     claude mcp remove --scope user "$server" >/dev/null 2>&1 || true
     claude mcp remove --scope user "youtrack" >/dev/null 2>&1 || true   # pre-nickname-era entry
-    claude mcp add --scope user --transport http "$server" "$mcp_url" \
-      --header "Authorization: $auth" >/dev/null \
-      && ok "Claude Code: '$server' (user scope)" && found=1 \
-      || warn "Claude Code registration failed - run 'claude mcp add' manually"
+    if claude mcp add --scope user --transport http "$server" "$mcp_url" \
+         --header "Authorization: $auth" >/dev/null; then
+      ok "Claude Code: '$server' (user scope)"
+    else
+      mcp_unset "Claude Code - 'claude mcp add' failed: run it by hand"
+    fi
   fi
 
   if [[ -d "$HOME/.gemini" ]] || command -v gemini >/dev/null; then
@@ -696,7 +899,11 @@ register_agents() {
     fi
     found=1
   fi
-  [[ "$found" == 0 ]] && warn "no supported agents detected on this machine - MCP endpoint: $mcp_url"
+  if register_mcp_more "$server" "$mcp_url" "$auth"; then found=1; fi
+  if [[ "$found" == 0 ]]; then
+    warn "no supported agents detected on this machine - MCP endpoint: $mcp_url"
+  fi
+  report_mcp_unset "$server" "$mcp_url"
 
   for base in "$AGENTS_HOME/skills" "$HOME/.claude/skills"; do
     mkdir -p "$base"
@@ -1816,6 +2023,7 @@ check_github_drift() {  # $1 = connection; stale PAT in agent configs
      && ! grep -qF "$GITHUB_TOKEN" "$vsc"; then stale="$stale VS-Code"; fi
   if [[ -f "$HOME/.claude.json" ]] && grep -q "\"$srv\"" "$HOME/.claude.json" \
      && ! grep -qF "$GITHUB_TOKEN" "$HOME/.claude.json"; then stale="$stale Claude-Code"; fi
+  stale="$stale$(stale_more "$srv" "$GITHUB_TOKEN")"
   if [[ -n "$stale" ]]; then
     warn "STALE TOKEN in agent MCP registration for '$srv':$stale"
     say  "  Fix: re-run the installer's github setup for connection '$conn', then restart agents."
@@ -1836,6 +2044,7 @@ check_registration_drift() {  # warn when an agent's MCP config holds a differen
      && ! grep -qF "$YOUTRACK_TOKEN" "$vsc"; then stale="$stale VS-Code"; fi
   if [[ -f "$HOME/.claude.json" ]] && grep -q "\"$MCP_SERVER\"" "$HOME/.claude.json" \
      && ! grep -qF "$YOUTRACK_TOKEN" "$HOME/.claude.json"; then stale="$stale Claude-Code"; fi
+  stale="$stale$(stale_more "$MCP_SERVER" "$YOUTRACK_TOKEN")"
   if [[ -n "$stale" ]]; then
     warn "STALE TOKEN in agent MCP registration for '$MCP_SERVER':$stale"
     say  "  Those agents act as the OLD token's user (permission errors, wrong audit"

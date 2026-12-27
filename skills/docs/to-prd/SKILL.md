@@ -1,11 +1,11 @@
 ---
 name: to-prd
-description: Synthesize conversation context and codebase understanding into a formal PRD, with verification living on tracker stories - and, only when asked, restate it for another audience as a pasteable summary or an outbox artifact - never a second document. Use when the user wants to formalize a plan, feature idea, or requirement discussion into a PRD, or wants an existing PRD restated for product management or business development. Triggers - "write a PRD", "formalize this plan", "turn this into requirements", "brief for the PM", "what do we tell sales", "commercial brief", "what can we promise".
+description: Synthesize conversation context and codebase understanding into a formal PRD, with verification living on tracker stories - and, only when asked, restate it for another audience as a pasteable summary or an outbox artifact - never a second document. Use when the user wants to formalize a plan, feature idea, or requirement discussion into a PRD, or wants an existing PRD restated for product management or business development. NOT for designing a screen, component or flow (to-ux) - "design" alone never means this. Triggers - "write a PRD", "formalize this plan", "turn this into requirements", "brief for the PM", "what do we tell sales", "commercial brief", "what can we promise".
 license: MIT
 compatibility: Standalone for the PRD document; creating the verification stories uses the to-issues skill and the project's tracker.
 metadata:
   author: bpappin
-  version: "1.6"
+  version: "1.7"
 ---
 
 # Product Requirements (to-prd)

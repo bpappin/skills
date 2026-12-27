@@ -1,11 +1,11 @@
 ---
 name: project-docs
-description: Decide where a document belongs, and keep the repo's docs/knowledge/ tree in two-way sync with the tracker knowledge base (YouTrack articles or the GitHub repo wiki; tracker-agnostic via bindings). Owns filing, sections, templates, and the sync - NOT the authoring of specific document types, which have their own skills (to-adr for decisions, to-prd for requirements, to-rad for investigations and proofs of concept). Use when placing a document, creating a section, syncing or publishing docs, resolving a sync conflict, or adopting the docs system. Triggers - "where should this doc go", "file this", "what section", "update docs", "sync docs", "publish the docs", "docs conflict", "set up the docs".
+description: Decide where a document belongs, and keep the repo's docs/knowledge/ tree in two-way sync with the tracker knowledge base (YouTrack articles or the GitHub repo wiki; tracker-agnostic via bindings). Owns filing, sections, templates, and the sync. NOT for writing a decision record (to-adr), requirements (to-prd) or an investigation or proof of concept (to-rad) - those skills call on this one when they need it. Use when placing a document, creating a section, syncing or publishing docs, resolving a sync conflict, or adopting the docs system. Triggers - "where should this doc go", "file this", "what section", "update docs", "sync docs", "publish the docs", "docs conflict", "set up the docs".
 license: MIT
 compatibility: Standalone for filing/creating docs. Syncing requires git on PATH plus the binding's connection - YouTrack REST (story-tools connection or YOUTRACK_URL/TOKEN env), or a GitHub token with Contents RW and an initialized wiki.
 metadata:
   author: bpappin
-  version: "1.45"
+  version: "1.46"
 ---
 
 # Project Docs

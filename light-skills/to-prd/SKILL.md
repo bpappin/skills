@@ -1,11 +1,11 @@
 ---
 name: to-prd
-description: Synthesize conversation context and codebase understanding into a formal PRD, with verification living on the stories that implement it - one file. Product and commercial briefs are written only when someone asks for one. Use when the user wants to formalize a plan, feature idea, or requirement discussion into a PRD, or wants an existing PRD restated for product management or business development. Triggers - "write a PRD", "formalize this plan", "turn this into requirements", "brief for the PM", "what do we tell sales", "commercial brief", "what can we promise".
+description: Synthesize conversation context and codebase understanding into a formal PRD, with verification living on the stories that implement it - one file. Product and commercial briefs are written only when someone asks for one. Use when the user wants to formalize a plan, feature idea, or requirement discussion into a PRD, or wants an existing PRD restated for product management or business development. NOT for designing a screen, component or flow - "design" alone never means this. Triggers - "write a PRD", "formalize this plan", "turn this into requirements", "brief for the PM", "what do we tell sales", "commercial brief", "what can we promise".
 license: MIT
 compatibility: Standalone. Writes a PRD file into the repo; no network, no scripts, no tracker.
 metadata:
   author: bpappin
-  version: "1.4"
+  version: "1.5"
 ---
 
 # Product Requirements (to-prd)

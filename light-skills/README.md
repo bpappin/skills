@@ -2,7 +2,7 @@
 
 A small, self-contained skill set for places the full package does not fit: a constrained token budget, or an organisation whose review process will not accept the sync tooling.
 
-Copy the directories you want straight into a project's `.agents/skills/` (or `.claude/skills/`). [WORKFLOW.md](WORKFLOW.md) is the companion for the people in the project rather than the agents: copy it to the repo root and trim it to what you actually took. There is no installer, nothing to configure, and nothing to connect. Take one skill or all eleven; none of them needs the others.
+Copy the directories you want straight into a project's `.agents/skills/` (or `.claude/skills/`). [WORKFLOW.md](WORKFLOW.md) is the companion for the people in the project rather than the agents: copy it to the repo root and trim it to what you actually took. There is no installer, nothing to configure, and nothing to connect. Take one skill or all twelve; none of them needs the others.
 
 ## The workflow
 
@@ -18,6 +18,8 @@ Five skills form a spine, and it runs in one direction: **a question becomes a d
 
 **Not every piece of work needs all five.** A bug fix is a story and a test. A library choice is a RAD and an ADR and nothing else. The spine describes the order things happen in when they happen, not a gate everything has to pass through.
 
+**Work also arrives sideways**, and `triage` is where it lands: a bug someone mentions, a "we should" said in passing, something found in the middle of another story. It is captured at once as a file in `docs/stories/` with no acceptance criteria, and triaged later into a ready story, a question for someone, or a recorded rejection. The spine produces stories that are ready when they are written; `triage` is for everything that is not.
+
 ### Who runs what
 
 In a small team one person wears every hat and walks the whole spine. In a larger one the stages belong to different people, and this set is built to be entered at whatever point you actually arrive at — **joining partway is the normal case, not a degraded one.**
@@ -27,7 +29,8 @@ In a small team one person wears every hat and walks the whole spine. In a large
 | Business analyst / product manager | `grill-with-docs`, `to-prd` | A PRD - and, if asked, the PM and commercial briefs |
 | Architect | `to-rad`, `to-adr`, `grill-with-docs` | Research logs and decisions |
 | Developer | `to-stories`, `to-adr`, `tdd` | Story files, implementation decisions, working code |
-| Anyone, any session | `handoff`, `housekeeping`, `zoom-out`, `project-docs` | — |
+| Whoever decides what gets worked on | `triage` | Ready stories, open questions, recorded rejections |
+| Anyone, any session | `triage` (capture), `handoff`, `housekeeping`, `zoom-out`, `project-docs` | — |
 | Anyone writing tooling | `write-a-skill` | A skill that triggers when it should |
 
 **The business analyst or product manager** starts with `grill-with-docs` if the requirement is still vague — it interviews until the fuzzy parts are named, and challenges the words used against the project's domain glossary, which is where most requirement ambiguity actually lives. Then `to-prd` writes the PRD - one file. The product brief (capability and sequencing terms) and the commercial brief (only when the change alters what someone outside the company can be told or promised) are written when someone asks for them, never by default.
@@ -36,7 +39,9 @@ In a small team one person wears every hat and walks the whole spine. In a large
 
 **The developer** usually arrives with the PRD already written and agreed, and runs two skills. `to-stories` slices it into work that can be picked up — this is the common entry point and often the only one. `to-adr` records the decisions that are genuinely theirs: which library, which boundary, which failure mode they chose to accept. Those are your calls even when the requirements are not, and in this arrangement they are exactly the ones nobody writes down, because the requirements were someone else's and it feels as though the decisions were too. Then `tdd` against the slices.
 
-**Everyone** uses the session tools. `handoff` compacts a session so another agent can continue it, `housekeeping` cleans up and prepares the commit, `zoom-out` steps back when the work has lost its shape, and `project-docs` answers where a new document belongs.
+**Whoever decides what gets worked on** runs `triage` over what has been captured. In a small team that is the same person who captured it; the point of separating the two moments is that capturing costs nothing and never waits for a decision, while the decision - ready, needs an answer, or not doing this - is made on purpose, with the code read and a bug reproduced first.
+
+**Everyone** captures - saying "record that for later" is enough - and uses the session tools. `handoff` compacts a session so another agent can continue it, `housekeeping` cleans up and prepares the commit, `zoom-out` steps back when the work has lost its shape, and `project-docs` answers where a new document belongs.
 
 ### Where the handoffs actually break
 
@@ -71,6 +76,7 @@ docs/
   requirements/  PRD-0003-draft-visibility.md
   stories/       STRY-0042-drafts-are-private.md
   reference/     domain-glossary.md
+                 out-of-scope.md
 WIRING.md          <- feature-to-feature integration rules
 AGENTS.md          <- points at the glossary so agents find it
 ```
@@ -105,6 +111,7 @@ These are a parallel set, not a subset. The same idea often appears in both, wor
 | `to-adr` | Decision record — one hard-to-reverse choice, and what was rejected |
 | `to-prd` | Requirements — what is being built; PM and commercial briefs on request |
 | `to-stories` | Vertical slices with acceptance criteria, as files in the repo |
+| `triage` | Capture work for later, then make it ready, send it back for answers, or drop it |
 | `tdd` | Red-green-refactor, one slice at a time |
 | `grill-with-docs` | Interview a plan until it stops being vague; sharpen the glossary |
 | `project-docs` | Where a document belongs and what to call it — filing only |

@@ -12,6 +12,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+Nothing yet.
+
+## [2026.12.27]
+
 ### Added
 
 - **The light set has `triage`.** The light skills covered work that starts from a plan - research, a decision, a PRD, slices - and had nowhere for work that arrives sideways: a bug mentioned in passing, a "we should", something found in the middle of another story. `to-stories` and `housekeeping` both said such work becomes a new story file, which meant writing acceptance criteria for something nobody had decided to do. Light `triage` captures it as a file in `docs/stories/` with a purpose and its open questions and no criteria, in the same `STRY-` sequence so the ID survives, and later triages it: ready (`todo`, with criteria and `AFK` or `HITL`), `needs-info` with notes in the file, or `dropped` with the reason - and a rejected enhancement is recorded by concept in `docs/reference/out-of-scope.md` so it is recognised when it comes back. It is written for a project with no tracker, so the full skill's role tags, dimensions, priority field, agent-brief comment and setup check are not there; the story body is the brief. Light `to-stories` and `project-docs` now know the two new statuses and where captures live, and the set's README and `WORKFLOW.md` count twelve.
